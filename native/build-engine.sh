@@ -21,6 +21,9 @@ git -C "$work/audio.cpp" apply --reverse --check "$root/native/audio.cpp-serve.p
 # ピッチ抽出を選べるようにする (FCPE / YIN / 自己相関 / RMVPE)
 python3 -I "$root/native/f0/f0_patch.py" "$work/audio.cpp"
 
+# デコーダの潜在変数スライスと定数入力のキャッシュ
+python3 -I "$root/native/rvc-fast.py" "$work/audio.cpp"
+
 # android-28: posix_spawnp が必要
 "$CMAKE" -S "$work/audio.cpp" -B "$work/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \

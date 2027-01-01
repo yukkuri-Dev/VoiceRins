@@ -34,6 +34,9 @@ git -C "$work/audio.cpp" apply --reverse --check "$here/../audio.cpp-serve.patch
 # ピッチ抽出を選べるようにする (FCPE / YIN / 自己相関 / RMVPE)
 python3 -I "$here/../f0/f0_patch.py" "$work/audio.cpp"
 
+# デコーダの潜在変数スライスと定数入力のキャッシュ
+python3 -I "$here/../rvc-fast.py" "$work/audio.cpp"
+
 "$CMAKE" -S "$work/audio.cpp" -B "$work/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 -DCMAKE_BUILD_TYPE=Release \

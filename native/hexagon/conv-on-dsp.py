@@ -56,4 +56,32 @@ region, count = re.subn(
     source[start:end])
 assert count == 6, count
 helper_at = source.index("TensorValue source_module(")
-path.write_text(source[:helper_at] + HELPER + source[helper_at:start] + region + source[end:])
+source = source[:helper_at] + HELPER + source[helper_at:start] + region + source[end:]
+
+# Hexagon の decoder_conv1d で毎推論 ggml_cast が走らないよう、ロード時にデコーダ畳み込み重みを F32 化する
+old_force_f32 = """            tensor.name == "enc_p.emb_pitch.weight";"""
+new_force_f32 = """            tensor.name == "enc_p.emb_pitch.weight" ||
+            (std::getenv("AUDIOCPP_HEXAGON") != nullptr &&
+             tensor.name.rfind("dec.", 0) == 0 &&
+             tensor.name.rfind("dec.ups.", 0) != 0);"""
+assert source.count(old_force_f32) == 1
+source = source.replace(old_force_f32, new_force_f32)
+
+old_folded = """        weights->tensors[prefix + ".weight"] = weights->store->make_from_f32(
+            shape_from_vector(tensor.shape),
+            storage_type,
+            folded);"""
+new_folded = """        const auto weight_storage =
+            (std::getenv("AUDIOCPP_HEXAGON") != nullptr &&
+             prefix.rfind("dec.", 0) == 0 &&
+             prefix.rfind("dec.ups.", 0) != 0)
+                ? engine::assets::TensorStorageType::F32
+                : storage_type;
+        weights->tensors[prefix + ".weight"] = weights->store->make_from_f32(
+            shape_from_vector(tensor.shape),
+            weight_storage,
+            folded);"""
+assert source.count(old_folded) == 1
+source = source.replace(old_folded, new_folded)
+
+path.write_text(source)

@@ -40,8 +40,14 @@ public:
             if (info.name == "cent_table" || info.name == "gaussian_blurred_cent_mask") {
                 continue;
             }
+            // bias・正規化・畳み込み・WeightNorm は F32 維持し、1x1 全結合 (mul_mat) のみ storage_type を適用する
+            const bool quantizable =
+                info.name.find(".conformer.net.2.weight") != std::string::npos ||
+                info.name.find(".conformer.net.6.weight") != std::string::npos;
             weights_.emplace(info.name,
-                engine::modules::binding::tensor_from_named_source(*store_, *source, info.name, storage_type).tensor);
+                (quantizable
+                    ? engine::modules::binding::tensor_from_named_source(*store_, *source, info.name, storage_type)
+                    : engine::modules::binding::f32_tensor_from_named_source(*store_, *source, info.name)).tensor);
         }
         store_->upload();
         build_filterbank();

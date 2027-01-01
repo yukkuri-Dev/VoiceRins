@@ -27,6 +27,7 @@ TensorValue upsample_by_mul_mat(
     engine::core::ModuleBuildContext & ctx,
     const TensorValue & x,
     const engine::modules::ConvTranspose1dWeights & weights,
+    ggml_tensor * pretransposed_weight,
     int64_t in_channels,
     int64_t out_channels,
     int64_t stride) {
@@ -35,11 +36,14 @@ TensorValue upsample_by_mul_mat(
     const int64_t frames = input->ne[0];
     const int64_t kernel = 2 * stride;
 
-    ggml_tensor * weight = weights.weight.tensor;
-    if (weight->type != GGML_TYPE_F32) {
-        weight = ggml_cast(g, weight, GGML_TYPE_F32);
+    ggml_tensor * weight = pretransposed_weight;
+    if (weight == nullptr) {
+        weight = weights.weight.tensor;
+        if (weight->type != GGML_TYPE_F32) {
+            weight = ggml_cast(g, weight, GGML_TYPE_F32);
+        }
+        weight = ggml_cont(g, ggml_transpose(g, ggml_reshape_2d(g, weight, kernel * out_channels, in_channels)));
     }
-    weight = ggml_cont(g, ggml_transpose(g, ggml_reshape_2d(g, weight, kernel * out_channels, in_channels)));
     ggml_tensor * columns = ggml_cont(g, ggml_transpose(g, ggml_reshape_2d(g, input, frames, in_channels)));
     // [kernel * out, T]
     ggml_tensor * product = ggml_reshape_3d(g, ggml_mul_mat(g, weight, columns), kernel, out_channels, frames);
@@ -74,10 +78,38 @@ sub("""    int64_t padding) {
     if (hexagon && x.shape.dims[2] * stride * out_channels <= kMaxElements &&
         kernel == 2 * stride && stride % 2 == 0 &&
         padding == stride / 2 && x.shape.dims[0] == 1) {
+        const auto hex_it = weights.tensors.find(prefix + ".weight.hex_t");
+        ggml_tensor * pretransposed = hex_it != weights.tensors.end() ? hex_it->second.tensor : nullptr;
         return upsample_by_mul_mat(
-            ctx, x, conv_transpose1d_weights(weights, prefix), in_channels, out_channels, stride);
+            ctx, x, conv_transpose1d_weights(weights, prefix), pretransposed, in_channels, out_channels, stride);
     }
     auto raw = engine::modules::ConvTranspose1dModule({""")
+sub("""        weights->tensors[prefix + ".weight"] = weights->store->make_from_f32(
+            shape_from_vector(tensor.shape),
+            storage_type,
+            folded);
+    }""", """        weights->tensors[prefix + ".weight"] = weights->store->make_from_f32(
+            shape_from_vector(tensor.shape),
+            storage_type,
+            folded);
+        // Hexagon の upsample_by_mul_mat 用に、ロード時に 1 回だけ転置済み F32 重みを作っておく
+        if (std::getenv("AUDIOCPP_HEXAGON") != nullptr &&
+            prefix.rfind("dec.ups.", 0) == 0 &&
+            tensor.shape.size() == 3) {
+            const int64_t in_ch = tensor.shape[0];
+            const int64_t cols = tensor.shape[1] * tensor.shape[2];
+            std::vector<float> transposed(static_cast<size_t>(in_ch * cols));
+            for (int64_t ic = 0; ic < in_ch; ++ic) {
+                for (int64_t j = 0; j < cols; ++j) {
+                    transposed[static_cast<size_t>(j * in_ch + ic)] = folded[static_cast<size_t>(ic * cols + j)];
+                }
+            }
+            weights->tensors[prefix + ".weight.hex_t"] = weights->store->make_from_f32(
+                TensorShape::from_dims({cols, in_ch}),
+                engine::assets::TensorStorageType::F32,
+                transposed);
+        }
+    }""")
 sub("#include <cstdint>\n", "#include <cstdint>\n#include <cstdlib>\n")
 path.write_text(source)
 
