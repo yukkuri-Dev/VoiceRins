@@ -1,0 +1,86 @@
+diff --git a/app/cli/main.cpp b/app/cli/main.cpp
+index c3517d5..a7cdc28 100644
+--- a/app/cli/main.cpp
++++ b/app/cli/main.cpp
+@@ -1095,6 +1095,46 @@ int audiocpp_cli_main(int argc, char ** argv) {
+                 throw std::runtime_error("VAD chunk output requires --audio");
+             }
+         }
++        if (has_arg(argc, argv, "--serve")) {
++            // 標準入力の 1 行 "入力.wav<TAB>出力.wav" ごとに、モデルを読み込んだまま変換する
++            require_known_args(argc, argv);
++            auto * server = dynamic_cast<engine::runtime::IOfflineVoiceTaskSession *>(session.get());
++            if (server == nullptr) {
++                throw std::runtime_error("selected task session does not support offline execution");
++            }
++            std::cout << "SERVE_READY" << std::endl;
++            std::string line;
++            while (std::getline(std::cin, line)) {
++                const auto tab = line.find('\t');
++                if (tab == std::string::npos) {
++                    continue;
++                }
++                try {
++                    const auto start = std::chrono::steady_clock::now();
++                    auto item = request;
++                    item.audio_input = read_audio_buffer(std::filesystem::path(line.substr(0, tab)));
++                    engine::runtime::resolve_random_seed(item.options);
++                    session->prepare(engine::runtime::build_preparation_request(item));
++                    const auto result = server->run(item);
++                    std::ostringstream ignored;
++                    minitts::app::emit_task_result(
++                        result,
++                        std::filesystem::path(line.substr(tab + 1)),
++                        outputs.output_dir,
++                        outputs.output_dir,
++                        outputs.segments_base,
++                        outputs.turns_base,
++                        words_out,
++                        outputs.wav_options,
++                        &ignored);
++                    std::cout << "SERVE_OK " << duration_ms(std::chrono::steady_clock::now() - start)
++                              << std::endl;
++                } catch (const std::exception & ex) {
++                    std::cout << "SERVE_ERR " << ex.what() << std::endl;
++                }
++            }
++            return 0;
++        }
+         if (words_out.has_value()) {
+             request.options["return_timestamps"] = "true";
+         }
+diff --git a/src/models/rvc/native_pipeline.cpp b/src/models/rvc/native_pipeline.cpp
+index 92117f4..aa6036b 100644
+--- a/src/models/rvc/native_pipeline.cpp
++++ b/src/models/rvc/native_pipeline.cpp
+@@ -13,6 +13,7 @@
+ #include "retrieval_index.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <array>
+ #include <cmath>
+ #include <cstdint>
+@@ -608,7 +609,12 @@ runtime::AudioBuffer RvcPipeline::infer(
+         {static_cast<int64_t>(content_audio.size())},
+         content_audio);
+     constexpr int64_t rvc_hop_samples = 160;
+-    const int64_t content_pad_samples = kContentSampleRate * static_cast<int64_t>(config.audio_pad_duration_sec);
++    // 前後の埋め草。短い区切りを続けて変換するときは、ここが処理時間の大半になる
++    const char * pad_env = std::getenv("AUDIOCPP_RVC_PAD_MS");
++    const int64_t pad_ms = pad_env != nullptr
++        ? std::max(0, std::atoi(pad_env)) / 10 * 10
++        : static_cast<int64_t>(config.audio_pad_duration_sec) * 1000;
++    const int64_t content_pad_samples = kContentSampleRate * pad_ms / 1000;
+     const auto padded_audio = engine::audio::reflect_pad_samples(
+         content_audio,
+         content_pad_samples,
+@@ -683,7 +689,7 @@ runtime::AudioBuffer RvcPipeline::infer(
+         config.split_center_sec,
+         config.split_threshold_sec);
+     const int64_t target_pad_samples =
+-        static_cast<int64_t>(voice.sample_rate) * static_cast<int64_t>(config.audio_pad_duration_sec);
++        static_cast<int64_t>(voice.sample_rate) * pad_ms / 1000;
+     const int64_t t_pad2 = 2 * content_pad_samples;
+     std::vector<float> converted;
+     int output_sample_rate = voice.sample_rate;
