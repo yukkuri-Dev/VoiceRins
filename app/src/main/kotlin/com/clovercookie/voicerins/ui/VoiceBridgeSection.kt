@@ -36,7 +36,7 @@ import com.clovercookie.voicerins.bridge.BridgePhase
 import com.clovercookie.voicerins.bridge.VoiceBridgeService
 import com.clovercookie.voicerins.rvc.PitchMethod
 
-private val BlockOptions = listOf(200, 300, 400, 500, 600, 800, 1200)
+private val BlockOptions = listOf(100, 200, 300, 400, 500, 600, 800, 1200)
 
 /** マイクの声を選んだモデルの声に変換して仮想マイクに流す操作。 */
 @RequiresApi(34)

@@ -104,6 +104,10 @@ class RvcEngine(private val context: Context, private val models: ModelStore) {
     val builder = processBuilder(semitones, pitch, npu, "--serve").redirectError(log)
     // 既定の前後 1 秒の埋め草は、短い区間を続けて変換するには重すぎる
     builder.environment()["AUDIOCPP_RVC_PAD_MS"] = SERVER_PAD_MS
+    // Hexagon ストリーミング時のみ、Stitcher で使わない先頭区間をデコーダから除外する (CPU 発話モードは頭欠け防止のため除外しない)
+    if (npu) {
+      builder.environment()["AUDIOCPP_RVC_DECODE_SKIP_MS"] = SERVER_DECODE_SKIP_MS
+    }
     val process = builder.start()
     return RvcServer(process, log)
   }
@@ -151,6 +155,8 @@ class RvcEngine(private val context: Context, private val models: ModelStore) {
     private const val THREADS = 4
     private const val FCPE_ASSET = "fcpe.safetensors"
     private const val SERVER_PAD_MS = "50"
+    // 前側 pad (50ms) + CONTEXT (120ms) のうち先頭 50ms をデコーダから除外 (受容野マージン 70ms を残す)
+    private const val SERVER_DECODE_SKIP_MS = "100"
     // DSP が応答しなくなった場合に CPU へ切り替えるまでの時間。30 秒の入力でも通常は 1 分以内
     private const val NPU_TIMEOUT_SECONDS = 180L
     private const val CPU_TIMEOUT_SECONDS = 600L
