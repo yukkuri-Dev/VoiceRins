@@ -48,7 +48,9 @@ class SlidingWindow(private val block: Int) {
     history.copyInto(history, 0, frame.size)
     frame.copyInto(history, history.size - frame.size)
 
-    val level = sqrt(frame.sumOf { it.toDouble() * it } / frame.size)
+    var sum = 0L
+    for (s in frame) sum += s.toLong() * s
+    val level = sqrt(sum.toDouble() / frame.size)
     val threshold = maxOf(MIN_LEVEL, noiseFloor * NOISE_RATIO)
     // 長時間の無音で桁あふれしないように上限を設ける
     quiet = if (level > threshold) 0 else minOf(quiet + frame.size, Int.MAX_VALUE / 2)
@@ -59,9 +61,10 @@ class SlidingWindow(private val block: Int) {
     filled += frame.size
     if (filled < block) return null
     filled = 0
-    // この区間に声があるか、止んで間もなければ変換する
+    // この区間に声があるか、止んで間もなければ変換する (無音区間は配列コピーを省く)
+    val voiced = quiet < block + HANGOVER
     val window =
-      Window(history.copyOf(), quiet < block + HANGOVER, peak.toInt(), threshold.toInt())
+      Window(if (voiced) history.copyOf() else ShortArray(0), voiced, peak.toInt(), threshold.toInt())
     peak = 0.0
     return window
   }

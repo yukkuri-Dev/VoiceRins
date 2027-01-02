@@ -338,12 +338,14 @@ class VoiceBridgeService : Service() {
     segment: (ShortArray) -> Window?,
   ) {
     val bytes = ByteArray(UtteranceDetector.FRAME * 2)
+    val shortBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
     try {
       captured.use {
         while (true) {
           it.readFully(bytes)
           val frame = ShortArray(UtteranceDetector.FRAME)
-          ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(frame)
+          shortBuffer.clear()
+          shortBuffer.get(frame)
           // そのままの声を流している間も、切り替えに備えて区切り位置は追い続ける
           val window = segment(frame)
           if (state.value.raw) {
@@ -364,6 +366,8 @@ class VoiceBridgeService : Service() {
   private suspend fun play(injection: OutputStream, output: Channel<Chunk>) {
     // 実時間より先に書き込みすぎると、切り替えた後もパイプに残った音が流れて遅れが消えない
     var playedUntil = 0L
+    val bytes = ByteBuffer.allocate(UtteranceDetector.FRAME * 2).order(ByteOrder.LITTLE_ENDIAN)
+    val shorts = bytes.asShortBuffer()
     injection.use {
       for (chunk in output) {
         var offset = 0
@@ -372,9 +376,9 @@ class VoiceBridgeService : Service() {
           val now = System.nanoTime()
           playedUntil = maxOf(playedUntil, now)
           delay((playedUntil - now - PLAY_LEAD_NANOS).coerceAtLeast(0) / 1_000_000)
-          val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
-          bytes.asShortBuffer().put(chunk.samples, offset, count)
-          it.write(bytes.array())
+          shorts.clear()
+          shorts.put(chunk.samples, offset, count)
+          it.write(bytes.array(), 0, count * 2)
           offset += count
           playedUntil += count * 1_000_000_000L / SAMPLE_RATE
         }
