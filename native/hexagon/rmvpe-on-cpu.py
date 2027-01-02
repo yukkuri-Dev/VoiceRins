@@ -34,8 +34,9 @@ if "hexagon_bypass" not in (root / backend).read_text():
         "    return state_->component.infer_16k_mono(waveform_16k, threshold, threads);\n",
         "    // NPU より CPU の方が速い\n"
         "    struct Bypass {\n"
+        "        bool prev = engine::core::hexagon_bypass;\n"
         "        Bypass() { engine::core::hexagon_bypass = true; }\n"
-        "        ~Bypass() { engine::core::hexagon_bypass = false; }\n"
+        "        ~Bypass() { engine::core::hexagon_bypass = prev; }\n"
         "    } bypass;\n"
         "    return state_->component.infer_16k_mono(waveform_16k, threshold, threads);\n")
 print("patched", root)

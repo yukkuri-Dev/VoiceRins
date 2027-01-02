@@ -58,7 +58,7 @@ class SlidingWindow(private val block: Int) {
 
     filled += frame.size
     if (filled < block) return null
-    filled = 0
+    filled -= block
     // この区間に声があるか、止んで間もなければ変換する
     val window =
       Window(history.copyOf(), quiet < block + HANGOVER, peak.toInt(), threshold.toInt())

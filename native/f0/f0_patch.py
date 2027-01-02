@@ -67,8 +67,9 @@ if "hexagon_bypass" in (root / "src/framework/core/backend.cpp").read_text():
     source = path.read_text()
     sub("            f0 = state_->fcpe->infer_16k_mono(padded_audio);\n",
         """            struct Bypass {
+                bool prev = engine::core::hexagon_bypass;
                 Bypass() { engine::core::hexagon_bypass = true; }
-                ~Bypass() { engine::core::hexagon_bypass = false; }
+                ~Bypass() { engine::core::hexagon_bypass = prev; }
             } bypass;
             f0 = state_->fcpe->infer_16k_mono(padded_audio);
 """)

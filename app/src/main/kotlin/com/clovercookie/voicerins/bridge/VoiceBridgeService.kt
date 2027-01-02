@@ -267,10 +267,16 @@ class VoiceBridgeService : Service() {
       if (streaming && pace.isBehind(converted.seconds)) {
         Log.i(TAG, "変換が区切りに追いつかないので 2 台目のエンジンを起動する")
         launch {
+          var second: RvcServer? = null
           try {
-            val second = startEngine().also { it.convert(warmUp, warmUpOut) }
+            second = startEngine()
+            second.convert(warmUp, warmUpOut)
             free.send(slot(1, second))
           } catch (e: IOException) {
+            second?.let {
+              it.close()
+              servers.remove(it)
+            }
             if (!isActive) throw e
             Log.w(TAG, "2 台目のエンジンを使えないので 1 台で変換する", e)
           }
